@@ -1,7 +1,8 @@
+import microservices
 import json
 import os
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from datetime import datetime
 
 BG = '#f2d5ed'
@@ -98,13 +99,84 @@ def show_welcome():
     current_screen = 'welcome'
     body = frame()
     body.pack_propagate(False)
-    tk.Label(body, text='🎓', bg=BG, font=('Arial', 64)).pack(pady=(85, 5))
+
+    tk.Label(
+        body, text='🎓', bg=BG,
+        font=('Arial', 48)
+    ).pack(pady=(15, 5))
+
     heading(body, 'MyStudySpace')
-    tk.Label(body, text='Organize your assignments, track deadlines, and stay on top of your coursework.',
-             bg=BG, fg=DARK, font=('Arial', 14), wraplength=700).pack(pady=20)
-    button(body, "Let's Get Started →", show_dashboard).pack(pady=(38, 24))
-    tk.Label(body, text='Click Get Started to open your dashboard. Add assignments, view details, and track progress.',
-             bg=BG, fg=DARK, wraplength=700, font=('Arial', 11)).pack(pady=(12, 0))
+
+    tk.Label(
+        body,
+        text='Organize your assignments, track deadlines, and stay on top of your coursework.',
+        bg=BG, fg=DARK,
+        font=('Arial', 14),
+        wraplength=700
+    ).pack(pady=15)
+
+    # Inspirational Quote Microservice
+    quote_frame = tk.Frame(
+        body, bg=WHITE,
+        width=480, height=180,
+        padx=15, pady=10
+    )
+    quote_frame.pack(pady=8, fill='x', padx=80)
+    quote_frame.pack_propagate(False)
+
+    tk.Label(
+        quote_frame,
+        text='Daily Motivation',
+        bg=WHITE, fg=PURPLE,
+        font=('Arial', 14, 'bold')
+    ).pack(pady=(0, 8))
+
+    quote_label = tk.Label(
+        quote_frame,
+        text='Loading quote...',
+        bg=WHITE, fg=DARK,
+        font=('Arial', 13, 'italic'),
+        wraplength=400,
+        height=4,
+        justify='center'
+    )
+    quote_label.pack()
+    quote_frame.bind(
+        '<Configure>',
+        lambda event: quote_label.config(
+            wraplength=max(100, event.width - 40)
+        )
+    )
+
+    def refresh_quote():
+        try:
+            quote, author = microservices.get_quote()
+            quote_label.config(text=f'"{quote}"\n— {author}')
+        except Exception:
+            quote_label.config(
+                text='Motivational quote temporarily unavailable.'
+            )
+
+    button(
+        quote_frame, 'New Quote', refresh_quote
+    ).pack(pady=(12, 0))
+
+    footer = tk.Frame(body, bg=BG)
+    footer.pack(side='bottom', fill='x', pady=8)
+
+    button(
+        footer, "Let's Get Started →", show_dashboard
+    ).pack(pady=(5, 8))
+
+    tk.Label(
+        footer,
+        text='Click Get Started to open your dashboard. Add assignments, view details, and track progress.',
+        bg=BG, fg=DARK,
+        wraplength=650,
+        font=('Arial', 11)
+    ).pack()
+    
+    body.after(50, refresh_quote)
 
 
 def visible_assignments():
@@ -126,6 +198,44 @@ def visible_assignments():
         entries.sort(key=lambda item: item[1].get('name', '').lower())
     return entries
 
+def export_data(file_format):
+    if not assignments:
+        messagebox.showinfo(
+            'No assignments',
+            'There are no assignments to export.'
+        )
+        return
+
+    filename = filedialog.asksaveasfilename(
+        title=f'Export assignments as {file_format.upper()}',
+        defaultextension=f'.{file_format}',
+        initialfile=f'assignments.{file_format}',
+        filetypes=[
+            (f'{file_format.upper()} files', f'*.{file_format}')
+        ]
+    )
+
+    if not filename:
+        return
+
+    try:
+        content = microservices.export_assignments(
+            assignments, file_format
+        )
+
+        with open(filename, 'wb') as f:
+            f.write(content)
+
+        messagebox.showinfo(
+            'Export successful',
+            f'Assignments exported successfully to:\n{filename}'
+        )
+
+    except Exception as exc:
+        messagebox.showerror(
+            'Export failed',
+            f'Could not export assignments: {exc}'
+        )
 
 def show_dashboard():
     global current_screen
@@ -134,16 +244,86 @@ def show_dashboard():
     header(body, home=False)
     heading(body, 'My Assignments')
     toolbar = tk.Frame(body, bg=BG)
+    
+    # Statistics Microservice
+    progress_frame = tk.Frame(body, bg=WHITE, padx=15, pady=10)
+    progress_frame.pack(fill='x', pady=(0, 12))
+
+    total = len(assignments)
+    completed = sum(
+        1 for a in assignments
+        if a.get('status') == 'Complete'
+    )
+
+    try:
+        percentage = microservices.get_completion(completed, total)
+
+        tk.Label(
+            progress_frame,
+            text=f'Assignment Progress: {percentage:.1f}% completed',
+            bg=WHITE, fg=PURPLE,
+            font=('Arial', 14, 'bold')
+        ).pack(anchor='w')
+
+        ttk.Progressbar(
+            progress_frame,
+            maximum=100,
+            value=percentage,
+            mode='determinate'
+        ).pack(fill='x', pady=8)
+
+        tk.Label(
+            progress_frame,
+            text=f'{completed} of {total} assignments completed',
+            bg=WHITE, fg=DARK,
+            font=('Arial', 11)
+        ).pack(anchor='w')
+
+    except Exception:
+        tk.Label(
+            progress_frame,
+            text='Statistics service temporarily unavailable.',
+            bg=WHITE, fg=DARK,
+            font=('Arial', 11)
+        ).pack(anchor='w')
+    
     toolbar.pack(fill='x', pady=(0, 12))
     button(toolbar, 'View All Assignments', show_dashboard).pack(side='left', padx=(0, 8))
     button(toolbar, 'Sort / Filter Assignments', show_sort_filter).pack(side='left')
     tk.Label(toolbar, text=f'{len(assignments)} total assignments', bg=BG, fg=DARK,
              font=('Arial', 11)).pack(side='right')
 
+        # Data Export Microservice
+    export_frame = tk.Frame(body, bg=BG)
+    export_frame.pack(fill='x', pady=(0, 10))
+
+    tk.Label(
+        export_frame,
+        text='Export Assignments:',
+        bg=BG, fg=DARK,
+        font=('Arial', 11, 'bold')
+    ).pack(side='left', padx=(0, 10))
+
+    button(
+        export_frame, 'Export CSV',
+        lambda: export_data('csv')
+    ).pack(side='left', padx=5)
+
+    button(
+        export_frame, 'Export JSON',
+        lambda: export_data('json')
+    ).pack(side='left', padx=5)
+
     columns = ('Assignment', 'Course', 'Due Date', 'Priority', 'Status')
     table_frame = tk.Frame(body, bg=BG)
-    table_frame.pack(fill='both', expand=True)
-    table = ttk.Treeview(table_frame, columns=columns, show='headings', selectmode='extended')
+    table = ttk.Treeview(
+        table_frame,
+        columns=columns,
+        show='headings',
+        selectmode='extended',
+        height=5
+    )
+
     widths = [250, 150, 130, 110, 120]
     for name, width in zip(columns, widths):
         table.heading(name, text=name)
@@ -168,10 +348,41 @@ def show_dashboard():
         a = assignments[ids[0]]
         details = tk.Toplevel(root)
         details.title('Assignment Details')
-        details.geometry('560x450')
+        details.geometry('560x500')
         details.configure(bg=BG)
         details.transient(root)
         details.grab_set()
+
+        # Date Microservice
+        due_date = a.get('due_date')
+
+        if due_date:
+            try:
+                days = microservices.get_days_remaining(due_date)
+
+                if a.get('status') == 'Complete':
+                    date_text = 'Assignment completed'
+                elif days < 0:
+                    date_text = f'{abs(days)} day(s) overdue'
+                elif days == 0:
+                    date_text = 'Due today!'
+                else:
+                    date_text = f'{days} day(s) remaining'
+
+            except Exception:
+                date_text = 'Date service temporarily unavailable'
+        else:
+            date_text = 'No due date specified'
+
+        tk.Label(
+            details,
+            text=date_text,
+            bg=BG,
+            fg=PURPLE,
+            font=('Arial', 13, 'bold')
+        ).pack(anchor='w', padx=28, pady=6)
+
+
         tk.Label(details, text=a.get('name', ''), bg=BG, fg=DARK,
                  font=('Arial', 20, 'bold'), wraplength=500).pack(pady=(22, 12))
         for label, value in (
@@ -220,15 +431,28 @@ def show_dashboard():
         show_dashboard()
 
     actions = tk.Frame(body, bg=BG)
-    actions.pack(fill='x', pady=15)
-    button(actions, '+ Add Assignment', show_add).pack(side='left', padx=5)
-    button(actions, 'View Details', show_details).pack(side='left', padx=5)
-    button(actions, 'Mark Selected Complete', mark_selected).pack(side='left', padx=5)
-    button(actions, 'Mark All Complete', mark_all).pack(side='left', padx=5)
-    button(actions, 'Undo Completion', undo_completion).pack(side='right', padx=5)
-    tk.Label(body, text='Tip: Select a row to view details or mark it complete. Hold Command to select multiple rows.',
-             bg=BG, fg=DARK, font=('Arial', 10)).pack(anchor='w')
+    actions.pack(side='bottom', fill='x', pady=10)
 
+    action_buttons = [
+        ('+ Add Assignment', show_add),
+        ('View Details', show_details),
+        ('Mark Selected Complete', mark_selected),
+        ('Mark All Complete', mark_all),
+        ('Undo Completion', undo_completion)
+    ]
+
+    for i, (text, command) in enumerate(action_buttons):
+        actions.columnconfigure(i, weight=1)
+
+        button(actions, text, command).grid(
+            row=0,
+            column=i,
+            sticky='ew',
+            padx=3,
+            pady=3
+        )
+
+    table_frame.pack(fill='both', expand=True)
 
 def undo_completion():
     global last_change
